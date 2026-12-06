@@ -1,0 +1,133 @@
+{
+  "schema_version": 3,
+  "model_id": "29a4ab81a7e6eb01",
+  "source": {
+    "path": "E:\\Codex\\Log\\12.5Hz.ulg",
+    "sha256": "f633ff56520562c0bfa8f701d6aa048213cf9da7e7725115500e84e780a8c518",
+    "fifo_instance": 0
+  },
+  "signal": {
+    "topic": "sensor_gyro_fifo",
+    "axis": "y",
+    "frame": "FRD_board",
+    "unit": "rad/s",
+    "scaling": "fifo.y[j] * fifo.scale",
+    "input_stage": "FIFO before vehicle_angular_velocity filtering/calibration"
+  },
+  "basis": {
+    "type": "finite_fourier",
+    "harmonics": 3,
+    "coefficient_order": "A1,B1,A2,B2,...,AH,BH",
+    "constant_term": false
+  },
+  "phase": {
+    "unit": "rad",
+    "range": "[0,2*pi)",
+    "direction": "increasing_with_time",
+    "frequency_estimator": "hann_windowed_fft",
+    "observation_source": "FIFO measurements plus local interpolation in short gaps",
+    "fft_sampling_interval": "(last_timestamp-first_timestamp)/(sample_count-1)",
+    "fft_grid": "power-of-two zero padding to frequency_step_hz; not physical resolution",
+    "correction": "integer-lag cross-correlation of measured and historical predicted waveforms",
+    "zero": "arbitrary initial phase; temporary GPR preserves phase labels and aligns later segments",
+    "runtime_reference": "exported final model; no GPR fitting during deployment"
+  },
+  "training": {
+    "cycle_count": 112,
+    "mean_removal": "each repaired training cycle independently",
+    "score_source": "original real samples, never interpolated samples",
+    "fusion": "normalized completeness-score weighted Fourier coefficients",
+    "temporary_gpr_cycles": 4,
+    "frequency_mean_hz": 10.644670465289881,
+    "frequency_min_hz": 10.579171013320877,
+    "frequency_max_hz": 10.688922644133918
+  },
+  "coefficients": [
+    0.6961237942582008,
+    -0.48327128267407504,
+    -0.06434572921710056,
+    0.05502629442535637,
+    -0.014299575407051573,
+    -0.01974407687974091
+  ],
+  "uncertainty": {
+    "meaning": "weighted_between_cycle_waveform_scatter_not_GP_posterior_variance",
+    "coefficient_scatter": [
+      [
+        0.017066285063255568,
+        0.01922211211353056,
+        -0.004907537046876329,
+        -0.00286953668552303,
+        0.0018481584646267472,
+        -0.001718177913060251
+      ],
+      [
+        0.019222112113530563,
+        0.02739645590014046,
+        -0.0052811917872395385,
+        -0.0046434445956211505,
+        0.0027484404646005304,
+        -0.0017009945739921667
+      ],
+      [
+        -0.00490753704687633,
+        -0.005281191787239539,
+        0.0025887858050676195,
+        0.000624223652441296,
+        -0.0007741654003993873,
+        0.0010516031551013113
+      ],
+      [
+        -0.0028695366855230296,
+        -0.0046434445956211505,
+        0.000624223652441296,
+        0.0015695596895881688,
+        -0.0004736443850292324,
+        7.87677348251855e-05
+      ],
+      [
+        0.0018481584646267474,
+        0.002748440464600531,
+        -0.0007741654003993873,
+        -0.0004736443850292324,
+        0.002084097497751387,
+        -0.00039580348060925364
+      ],
+      [
+        -0.0017181779130602509,
+        -0.0017009945739921665,
+        0.0010516031551013113,
+        7.876773482518552e-05,
+        -0.0003958034806092536,
+        0.0016744279114964105
+      ]
+    ],
+    "phase_variance_formula": "F(phi).T @ coefficient_scatter @ F(phi)",
+    "confidence_level": "no probability coverage level is assumed"
+  },
+  "runtime": {
+    "candidate_frequency_min_hz": 10.079171013320877,
+    "candidate_frequency_max_hz": 11.188922644133918,
+    "frequency_range_note": "configuration proposal; only the observed narrow training band was evaluated",
+    "tracking_defaults": {
+      "spectrum_window_s": 1.28,
+      "spectrum_update_s": 0.16,
+      "frequency_step_hz": 0.02,
+      "frequency_min_hz": 8.0,
+      "frequency_max_hz": 19.0,
+      "frequency_filter_tau_s": 0.5,
+      "frequency_min_raw_coverage": 0.85,
+      "frequency_min_peak_ratio": 4.0,
+      "correlation_cycles": 1.0,
+      "correlation_update_s": 0.025,
+      "phase_correction_gain": 0.15,
+      "phase_correction_max_rad": 0.08,
+      "phase_step_correction_fraction": 0.4,
+      "phase_min_correlation": 0.75,
+      "phase_max_alignment_error_rad": 0.55,
+      "phase_settle_cycles": 1.0
+    },
+    "subtract_cycle_mean": false,
+    "export_float32_max_abs_error_rad_s": 2.4124116326795786e-07
+  }
+}

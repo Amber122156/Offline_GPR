@@ -1,0 +1,30 @@
+{
+  "validation": {
+    "cycle_count": 42,
+    "centered_rms_before_rad_s": 0.7384889208405997,
+    "centered_rms_after_rad_s": 0.45953809814193447,
+    "harmonic_rms_before_rad_s": 0.5981658783460473,
+    "harmonic_rms_after_rad_s": 0.15366130110438034,
+    "harmonic_power_reduction_db": 11.805142588056386,
+    "max_abs_cycle_mean_shift_rad_s": 0.0055871806016911715,
+    "mean_abs_cycle_mean_shift_rad_s": 0.0019288390551517446
+  },
+  "final_all_cycle_fit": {
+    "cycle_count": 351,
+    "centered_rms_before_rad_s": 0.7182157611186453,
+    "centered_rms_after_rad_s": 0.5242280523246573,
+    "harmonic_rms_before_rad_s": 0.6063332657927334,
+    "harmonic_rms_after_rad_s": 0.3558387282628888,
+    "harmonic_power_reduction_db": 4.629163650589556,
+    "max_abs_cycle_mean_shift_rad_s": 0.005186403525147752,
+    "mean_abs_cycle_mean_shift_rad_s": 0.0017645562065378504
+  },
+  "validation_split_s": 68.0,
+  "model_id": "cf55fbd29ba953fc",
+  "phase_tracking": {
+    "training": "adaptive_temporary_gpr",
+    "validation": "frozen_training_fused_model"
+  },
+  "export_float32_max_abs_error_rad_s": 2.202029438722053e-07,
+  "validation_note": "验证的相位与补偿均调用 split 前的冻结融合模型，不更新 GPR；最终全量拟合另用时序学习的全部合格周期。"
+}

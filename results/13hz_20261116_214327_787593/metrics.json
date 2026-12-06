@@ -1,0 +1,28 @@
+{
+  "validation": {
+    "cycle_count": 25,
+    "centered_rms_before_rad_s": 0.7288688342278609,
+    "centered_rms_after_rad_s": 0.34399351004359235,
+    "harmonic_rms_before_rad_s": 0.6434362226772684,
+    "harmonic_rms_after_rad_s": 0.03304436558055632,
+    "harmonic_power_reduction_db": 25.78816175795528,
+    "max_abs_cycle_mean_shift_rad_s": 0.003018433594893643,
+    "mean_abs_cycle_mean_shift_rad_s": 0.0008944917123897368
+  },
+  "final_all_cycle_fit": {
+    "cycle_count": 123,
+    "centered_rms_before_rad_s": 0.7331709759243251,
+    "centered_rms_after_rad_s": 0.34702798295859,
+    "harmonic_rms_before_rad_s": 0.6469397100538354,
+    "harmonic_rms_after_rad_s": 0.03767929753884395,
+    "harmonic_power_reduction_db": 24.69522023958816,
+    "max_abs_cycle_mean_shift_rad_s": 0.003893775062727103,
+    "mean_abs_cycle_mean_shift_rad_s": 0.0010722736301562652
+  },
+  "validation_split_s": 68.0,
+  "phase_reference_start_s": 20.966352,
+  "phase_reference_end_s": 22.245957999999998,
+  "model_id": "900e96dc7ec6b63e",
+  "export_float32_max_abs_error_rad_s": 2.764375191532942e-07,
+  "validation_note": "验证模型只由 split 前周期融合；最终模型另用全部合格周期融合，最终拟合残差不是独立验证结果。"
+}
