@@ -29,19 +29,19 @@ def preprocess(raw, cfg):
     短缺口只插入局部线性估计点，较长缺口直接切段。评分始终使用 raw_time。
     """
     records = []
-    time, wy, source = raw.time.copy(), raw.wy.copy(), raw.source_index.copy()
+    time, channel, source = raw.time.copy(), raw.channel.copy(), raw.source_index.copy()
     order = np.argsort(time, kind="stable")
     moved = np.flatnonzero(order != np.arange(len(order)))
     if len(moved):
         records.append(dict(action="reorder", start_s=float(time.min()), end_s=float(time.max()),
                             source_index_start=int(source.min()), source_index_end=int(source.max()),
                             count=int(len(moved)), detail="按采样时间稳定排序；数值未修改"))
-    time, wy, source = time[order], wy[order], source[order]
+    time, channel, source = time[order], channel[order], source[order]
     keep = np.ones(len(time), dtype=bool)
     _, first_indices, counts = np.unique(time, return_index=True, return_counts=True)
     for start, count in zip(first_indices[counts > 1], counts[counts > 1]):
         end = start + count
-        same_value = np.all(wy[start:end] == wy[start])
+        same_value = np.all(channel[start:end] == channel[start])
         keep[start + int(same_value):end] = False
         records.append(dict(action="deduplicate" if same_value else "delete_timestamp_conflict",
                             start_s=float(time[start]), end_s=float(time[end - 1]),
@@ -49,8 +49,8 @@ def preprocess(raw, cfg):
                             source_index_end=int(source[start:end].max()),
                             count=int(end - start - int(same_value)),
                             detail="保留第一条完全相同记录" if same_value else "同一采样时刻数值冲突，全部删除"))
-    time, wy, source = time[keep], wy[keep], source[keep]
-    rt, ry, rs = time.copy(), wy.copy(), source.copy()
+    time, channel, source = time[keep], channel[keep], source[keep]
+    rt, ry, rs = time.copy(), channel.copy(), source.copy()
     gaps = np.flatnonzero(np.diff(time) > raw.nominal_dt * cfg.gap_detect_dt_factor)
     long_gaps = gaps[(time[gaps + 1] - time[gaps]) > cfg.short_gap_max_s]
     boundaries = np.r_[0, long_gaps + 1, len(time)]
@@ -61,13 +61,13 @@ def preprocess(raw, cfg):
         for i in gaps[(gaps >= first) & (gaps < last - 1)]:
             missing_count = max(1, int(round((time[i + 1] - time[i]) / raw.nominal_dt)) - 1)
             new_t = np.linspace(time[i], time[i + 1], missing_count + 2)[1:-1]
-            new_y = np.interp(new_t, time[i:i + 2], wy[i:i + 2])
+            new_y = np.interp(new_t, time[i:i + 2], channel[i:i + 2])
             insert_t.extend(new_t); insert_y.extend(new_y)
             records.append(dict(action="linear_interpolation", start_s=float(time[i]), end_s=float(time[i + 1]),
                                 source_index_start=int(source[i]), source_index_end=int(source[i + 1]),
                                 count=missing_count, detail="仅增补缺失位置，未覆盖两端真实样本"))
         st = np.r_[time[first:last], insert_t]
-        sy = np.r_[wy[first:last], insert_y]
+        sy = np.r_[channel[first:last], insert_y]
         order = np.argsort(st, kind="stable")
         chunks_t.append(st[order]); chunks_y.append(sy[order])
         segments.append((offset, offset + len(st))); offset += len(st)

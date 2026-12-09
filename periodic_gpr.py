@@ -64,7 +64,7 @@ def fit_cycles(cycles, cfg):
     """逐周期独立拟合。输入：合格周期列表和共同配置；输出：周期模型列表，不改变评分或波形尺度。"""
     models = []
     for cycle in cycles:
-        coefficients = fit_periodic(cycle.phase, cycle.centered_wy, cfg)
-        error = cycle.centered_wy - predict(coefficients, cycle.phase)
+        coefficients = fit_periodic(cycle.phase, cycle.centered_channel, cfg)
+        error = cycle.centered_channel - predict(coefficients, cycle.phase)
         models.append(CycleModel(cycle, coefficients, float(np.sqrt(np.mean(error ** 2)))))
     return models

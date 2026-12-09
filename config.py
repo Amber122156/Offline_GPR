@@ -1,5 +1,5 @@
 """集中修改数值参数"""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 
@@ -7,6 +7,7 @@ from pathlib import Path
 class Config:
     """训练配置。单位写在字段注释中；在 run_training.py 入口统一校验。"""
     output_root: Path = Path(__file__).resolve().parent / "results"
+    training_channel: str = "wy"
     fifo_instance: int = 0
     analysis_start_s: float = 20.0        # 相对 ULog 起始时刻，单位 s
     analysis_end_s: float = 80.0
@@ -51,4 +52,26 @@ class Config:
     runtime_frequency_margin_hz: float = 0.5  # 候选适用频段，不代表已验证整个频段
 
 
-CONFIG = Config()
+# 每次只训练一个通道；覆盖表之外的参数沿用 Config 默认值。
+training_channel = "wz"  # wx / wy / wz
+CHANNEL_AXES = {"wx": "x", "wy": "y", "wz": "z"}
+CHANNEL_OVERRIDES = {
+    "wx": {"frequency_min_hz": 8.0, "frequency_max_hz": 19.0},
+    "wy": {"frequency_min_hz": 8.0, "frequency_max_hz": 19.0},
+    "wz": {"frequency_min_hz": 8.0, "frequency_max_hz": 19.0},
+}
+
+
+def build_config(channel, overrides=None):
+    """合并默认参数与所选通道参数，返回实际生效配置。"""
+    if channel not in CHANNEL_AXES:
+        raise ValueError(f"不支持的 training_channel：{channel!r}，请选择 wx / wy / wz")
+    profiles = CHANNEL_OVERRIDES if overrides is None else overrides
+    values = profiles.get(channel, {})
+    unknown = values.keys() - (Config.__dataclass_fields__.keys() - {"training_channel"})
+    if unknown:
+        raise ValueError(f"通道 {channel} 包含未知或不可覆盖参数：{sorted(unknown)}")
+    return replace(Config(), training_channel=channel, **values)
+
+
+CONFIG = build_config(training_channel)

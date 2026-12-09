@@ -10,7 +10,7 @@ from unittest.mock import patch
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from config import CONFIG
+from config import CONFIG, Config, build_config
 from data_types import RawGyroData, CycleModel, CycleData
 from ulog_reader import decode_fifo
 from preprocessing import preprocess, raw_completeness
@@ -20,10 +20,35 @@ from cycle_processing import extract_cycles
 from model_fusion import fuse_models
 from validation import validate_model
 from model_export import export_model
+from reporting import write_reports
 
 
 class NumericalTests(unittest.TestCase):
     """验证数值定义和真实数据处理边界。"""
+
+    def test_channel_configuration_and_fifo_selection(self):
+        profiles = {"wx": {"frequency_min_hz": 9.0}, "wy": {"frequency_min_hz": 10.0}}
+        self.assertEqual(build_config("wx", profiles).frequency_min_hz, 9.0)
+        self.assertEqual(build_config("wy", profiles).frequency_min_hz, 10.0)
+        self.assertEqual(build_config("wz", profiles).frequency_min_hz, Config().frequency_min_hz)
+        self.assertEqual(build_config("wx", profiles).harmonics, Config().harmonics)
+        with self.assertRaises(ValueError):
+            build_config("invalid")
+        with self.assertRaises(ValueError):
+            build_config("wx", {"wx": {"frequency_min_hzz": 9.0}})
+        with self.assertRaises(ValueError):
+            build_config("wx", {"wx": {"training_channel": "wy"}})
+        for channel, axis, value in (("wx", "x", 1), ("wy", "y", 2), ("wz", "z", 3)):
+            with self.subTest(channel=channel):
+                # Only the selected axis is present: other axes must not be required.
+                fifo = dict(timestamp_sample=np.array([1001000]), samples=np.array([2]),
+                            dt=np.array([500.]), scale=np.array([.01]), device_id=np.array([123]))
+                for i in range(32):
+                    fifo[f"{axis}[{i}]"] = np.array([value + i])
+                raw = decode_fifo(Path('synthetic.ulg'), SimpleNamespace(start_timestamp=1000000),
+                                  fifo, channel)
+                np.testing.assert_allclose(raw.channel, np.array([value, value + 1]) * .01)
+                np.testing.assert_allclose(raw.time, [.0005, .001])
 
     def test_fft_uses_fifo_timing_and_local_repairs(self):
         """输入：采样抖动、短缺样和高频干扰；输出：局部补点后的 FIFO FFT 正确识别低频的断言。"""
@@ -34,12 +59,12 @@ class NumericalTests(unittest.TestCase):
         values = np.sin(2 * np.pi * 15.6 * time) + 3 * np.sin(2 * np.pi * 182 * time)
         raw = RawGyroData(time, values, np.flatnonzero(keep), .0005, 0, 1, 'synthetic')
         data = preprocess(raw, CONFIG)
-        frequency, ratio, interior = estimate_frequency(data.time, data.wy, CONFIG)
+        frequency, ratio, interior = estimate_frequency(data.time, data.channel, CONFIG)
         self.assertAlmostEqual(frequency, 15.6, delta=.03)
         self.assertGreater(ratio, CONFIG.frequency_min_peak_ratio)
         self.assertTrue(interior)
         indices = np.searchsorted(data.time, time)
-        np.testing.assert_array_equal(data.wy[indices], values)
+        np.testing.assert_array_equal(data.channel[indices], values)
 
     def test_cross_correlation_correction_sign(self):
         """输入：预测超前实测的完整周期；输出：互相关相位修正方向正确且显著减小波形误差。"""
@@ -87,7 +112,7 @@ class NumericalTests(unittest.TestCase):
             fifo[f'y[{i}]'] = np.array([i + 1, i + 4])
         raw = decode_fifo(Path('synthetic.ulg'), SimpleNamespace(start_timestamp=1000000), fifo)
         np.testing.assert_allclose(raw.time, [.0005, .001, .0015, .002, .0025])
-        np.testing.assert_allclose(raw.wy, [.01, .02, .03, .08, .10])
+        np.testing.assert_allclose(raw.channel, [.01, .02, .03, .08, .10])
 
     def test_repairs_do_not_change_real_values_or_score(self):
         """输入：乱序、重复及一个短缺口；输出：实测值保留、插值记录存在、评分只看原始数据的断言。"""
@@ -97,8 +122,8 @@ class NumericalTests(unittest.TestCase):
         data = preprocess(raw, CONFIG)
         np.testing.assert_array_equal(data.raw_time, [0., .001, .004, .005, .006])
         index = np.searchsorted(data.time, data.raw_time)
-        np.testing.assert_array_equal(data.wy[index], data.raw_wy)
-        np.testing.assert_allclose(data.wy, [0, 1, 2, 3, 4, 5, 6])
+        np.testing.assert_array_equal(data.channel[index], data.raw_channel)
+        np.testing.assert_allclose(data.channel, [0, 1, 2, 3, 4, 5, 6])
         n, coverage, missing = raw_completeness(data.raw_time, 0, .007, .001, CONFIG.gap_detect_dt_factor)
         self.assertEqual(n, 5); self.assertAlmostEqual(coverage, 5 / 7); self.assertAlmostEqual(missing, 2 / 7)
         self.assertIn('linear_interpolation', [r['action'] for r in data.records])
@@ -132,10 +157,10 @@ class NumericalTests(unittest.TestCase):
         cfg = replace(CONFIG, analysis_start_s=0., analysis_end_s=12., validation_fraction=.25,
                       phase_min_correlation=.9)
         data = preprocess(raw, cfg)
-        for time, wy in analysis_segments(data, cfg, 0., 12.):
+        for time, channel in analysis_segments(data, cfg, 0., 12.):
             indices = np.searchsorted(data.time, time)
             np.testing.assert_array_equal(time, data.time[indices])
-            np.testing.assert_array_equal(wy, data.wy[indices])
+            np.testing.assert_array_equal(channel, data.channel[indices])
         phase = track_phase(data, cfg, 0., 12., adaptive=True)
         self.assertGreater(phase.time[phase.valid][0], cfg.spectrum_window_s + 1 / 10.6)
         for first, last in phase.segments:
@@ -152,7 +177,7 @@ class NumericalTests(unittest.TestCase):
             validation_phase = track_phase(data, cfg, 9., 12., adaptive=False,
                                            coefficients=training_model.coefficients)
         np.testing.assert_array_equal(original_coefficients, training_model.coefficients)
-        held_out, _ = extract_cycles(data, validation_phase, cfg)
+        held_out, validation_rows = extract_cycles(data, validation_phase, cfg)
         result = validate_model(training_model, held_out)
         self.assertGreater(result.metrics['harmonic_power_reduction_db'], 15.)
         fused = fuse_models(models)
@@ -168,6 +193,26 @@ class NumericalTests(unittest.TestCase):
             self.assertEqual(document['phase']['frequency_estimator'], 'hann_windowed_fft')
             self.assertEqual(document['schema_version'], 3)
             np.testing.assert_allclose(document['coefficients'], fused.coefficients)
+        for channel, axis in (("wx", "x"), ("wy", "y"), ("wz", "z")):
+            with self.subTest(channel=channel), tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as folder:
+                out = Path(folder)
+                export_model(out, raw, fused, models, replace(cfg, training_channel=channel), 'hash')
+                document = json.loads((out / 'model/model.json').read_text(encoding='utf8'))
+                self.assertEqual(document['training_channel'], channel)
+                self.assertEqual(document['signal']['axis'], axis)
+                self.assertEqual(document['signal']['scaling'], f'fifo.{axis}[j] * fifo.scale')
+                self.assertIn(f'kTrainingChannel[] = "{channel}"',
+                              (out / 'px4/periodic_gpr_model.hpp').read_text(encoding='utf8'))
+                if channel == "wz":
+                    write_reports(out, raw, data, phase, rows, models, fused, result,
+                                  validation_rows, validate_model(fused, cycles), 9.,
+                                  replace(cfg, training_channel=channel), document['model_id'], error)
+                    self.assertIn('wz', (out / 'summary.md').read_text(encoding='utf8'))
+                    self.assertEqual(json.loads((out / 'metrics.json').read_text(encoding='utf8'))['training_channel'], 'wz')
+                    self.assertEqual(len(list((out / 'figures').glob('*.png'))), 5)
+                    with np.load(out / 'model/cycle_models.npz') as archive:
+                        self.assertEqual(archive['training_channel'].item(), 'wz')
+                        self.assertIn('cycle_means_rad_s', archive)
 
     def test_temporary_learning_does_not_use_future_waveforms(self):
         """输入：前半段相同、后半段形状不同的日志；输出：过去相位不受未来变化影响的断言。"""

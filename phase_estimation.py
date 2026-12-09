@@ -17,12 +17,12 @@ def analysis_segments(data, cfg, start, end):
         right = min(end, data.time[last - 1] - cfg.segment_edge_trim_s)
         a, b = np.searchsorted(data.time, [left, right])
         if right - left >= cfg.spectrum_window_s:
-            segments.append((data.time[a:b], data.wy[a:b]))
+            segments.append((data.time[a:b], data.channel[a:b]))
     return segments
 
 
 def estimate_frequency(time, values, cfg):
-    """以 FFT 搜索基频。输入：连续 FIFO 窗口的时间、wy 和配置；输出：主峰 Hz、峰值功率比、带内标志。
+    """以 FFT 搜索基频。输入：连续 FIFO 窗口的时间、channel 和配置；输出：主峰 Hz、峰值功率比、带内标志。
 
     短缺口已局部补点，采样间隔取实际时间跨度/(点数-1)，FFT 按此等间隔近似解释窗口。
     去均值后加 Hann 窗，补零细化频率网格；补零不产生时间样本，也不提高窗口的物理分辨率。
@@ -38,7 +38,7 @@ def estimate_frequency(time, values, cfg):
     return float(frequency[peak]), float(ratio), 0 < peak < len(power) - 1
 
 
-def spectrum_windows(time, wy, data, cfg):
+def spectrum_windows(time, channel, data, cfg):
     """遍历 FFT 窗口。输入：连续序列、原始质量数据和配置；输出：窗口末索引、起索引、频率、可用性。
 
     覆盖率只计算真实观测；插值不提高质量评分，搜索带边缘的主峰不用于更新。
@@ -46,7 +46,7 @@ def spectrum_windows(time, wy, data, cfg):
     end = int(np.searchsorted(time, time[0] + cfg.spectrum_window_s))
     while end < len(time):
         first = int(np.searchsorted(time, time[end] - cfg.spectrum_window_s))
-        frequency, ratio, interior = estimate_frequency(time[first:end + 1], wy[first:end + 1], cfg)
+        frequency, ratio, interior = estimate_frequency(time[first:end + 1], channel[first:end + 1], cfg)
         _, coverage, _ = raw_completeness(data.raw_time, time[first], time[end],
                                           data.nominal_dt, cfg.gap_detect_dt_factor)
         good = coverage >= cfg.frequency_min_raw_coverage and ratio >= cfg.frequency_min_peak_ratio and interior
@@ -76,15 +76,15 @@ def match_phase(time, values, predicted, frequency):
     return float(np.arctan2(np.sin(error), np.cos(error))), float(np.clip(similarity, -1, 1))
 
 
-def fit_temporary(wy, phase, cfg):
-    """更新临时 GPR。输入：含足够完整周期的历史 wy、递增相位和配置；输出：临时模型系数。
+def fit_temporary(channel, phase, cfg):
+    """更新临时 GPR。输入：含足够完整周期的历史 channel、递增相位和配置；输出：临时模型系数。
 
     只取最近 temporary_cycles 个已结束周期，每周期独立去均值；相位沿用历史标签。
     """
     groups = np.floor(phase / (2 * np.pi)).astype(int)
     last_complete = int(groups[-1]) - 1
     first, last = np.searchsorted(groups, [last_complete - cfg.temporary_cycles + 1, last_complete + 1])
-    centered = wy[first:last].copy()
+    centered = channel[first:last].copy()
     selected_groups = groups[first:last]
     for group in range(last_complete - cfg.temporary_cycles + 1, last_complete + 1):
         selected = selected_groups == group
@@ -102,8 +102,8 @@ def track_phase(data, cfg, start_s, end_s, *, adaptive, coefficients=None):
     parts, segments = [], []
     total, updates = 0, 0
     stage = "临时 GPR 学习" if adaptive else "冻结模型验证"
-    for time, wy in analysis_segments(data, cfg, start_s, end_s):
-        windows = list(spectrum_windows(time, wy, data, cfg))
+    for time, channel in analysis_segments(data, cfg, start_s, end_s):
+        windows = list(spectrum_windows(time, channel, data, cfg))
         initialized = False
         for window_index, (initial, first, frequency, good) in enumerate(windows):
             if not good:
@@ -111,13 +111,13 @@ def track_phase(data, cfg, start_s, end_s, *, adaptive, coefficients=None):
             phase = 2 * np.pi * frequency * (time - time[0])
             if coefficients is not None:
                 left = int(np.searchsorted(time, time[initial] - cfg.correlation_cycles / frequency))
-                correction, similarity = match_phase(time[left:initial + 1], wy[left:initial + 1],
+                correction, similarity = match_phase(time[left:initial + 1], channel[left:initial + 1],
                                                       predict(coefficients, phase[left:initial + 1]), frequency)
                 if similarity < cfg.phase_min_correlation:
                     continue
                 phase[:initial + 1] += correction
             else:
-                coefficients = fit_temporary(wy[first:initial + 1], phase[first:initial + 1], cfg)
+                coefficients = fit_temporary(channel[first:initial + 1], phase[first:initial + 1], cfg)
                 updates += 1
             initialized = True
             break
@@ -154,7 +154,7 @@ def track_phase(data, cfg, start_s, end_s, *, adaptive, coefficients=None):
             if time[i] >= next_correlation:
                 left = int(np.searchsorted(time, time[i] - cfg.correlation_cycles / frequency))
                 if left >= initial:
-                    error, similarity = match_phase(time[left:i + 1], wy[left:i + 1],
+                    error, similarity = match_phase(time[left:i + 1], channel[left:i + 1],
                                                      predicted[left:i + 1], frequency)
                     limit = min(cfg.phase_correction_max_rad, step * cfg.phase_step_correction_fraction)
                     phase[i] += np.clip(cfg.phase_correction_gain * error, -limit, limit)
@@ -162,7 +162,7 @@ def track_phase(data, cfg, start_s, end_s, *, adaptive, coefficients=None):
                 next_correlation = time[i] + cfg.correlation_update_s
             cycle = int(np.floor(phase[i] / (2 * np.pi)))
             if adaptive and cycle > last_cycle:
-                coefficients = fit_temporary(wy[:i + 1], phase[:i + 1], cfg)
+                coefficients = fit_temporary(channel[:i + 1], phase[:i + 1], cfg)
                 updates += 1
             last_cycle = cycle
             hz[i], similarities[i], errors[i] = frequency, similarity, error
@@ -170,7 +170,7 @@ def track_phase(data, cfg, start_s, end_s, *, adaptive, coefficients=None):
                       and abs(error) <= cfg.phase_max_alignment_error_rad)
             stable_time = stable_time + dt if locked else 0.0
             valid[i] = stable_time >= cfg.phase_settle_cycles / frequency
-        parts.append((time, wy, phase, hz, valid, similarities, errors))
+        parts.append((time, channel, phase, hz, valid, similarities, errors))
         segments.append((total, total + n)); total += n
     if not parts:
         raise ValueError(f"{stage}范围内没有可建立共同相位的连续片段，请核对时间范围、缺口和频带配置。")

@@ -7,7 +7,7 @@ import json
 import logging
 from pathlib import Path
 import numpy as np
-from config import CONFIG
+from config import CONFIG, CHANNEL_AXES
 from ulog_reader import read_fifo, decode_fifo
 from preprocessing import preprocess
 from phase_estimation import track_phase
@@ -25,7 +25,7 @@ def main():
     文件、配置和外部 FIFO 字段在本入口统一校验一次。内部计算按 data_types 的约定执行，
     数据筛选是算法步骤；不捕获并吞掉解析、相位或数值计算错误，不自动改变参数重试。
     """
-    parser = argparse.ArgumentParser(description="固定频率悬停：FIFO wy 周期 GPR 离线训练")
+    parser = argparse.ArgumentParser(description="固定频率悬停：FIFO 单通道周期 GPR 离线训练")
     parser.add_argument("log", nargs="?", help="ULog 路径；省略时在终端输入")
     args = parser.parse_args()
     entered = args.log if args.log is not None else input("请输入 ULog 日志路径：\n").strip()
@@ -52,7 +52,8 @@ def main():
     if failed:
         raise ValueError("config.py 参数不满足约定：" + "、".join(failed))
     ulog, fifo = read_fifo(path, cfg.fifo_instance)
-    required = {"samples", "timestamp_sample", "dt", "scale", "device_id"} | {f"y[{i}]" for i in range(32)}
+    axis = CHANNEL_AXES[cfg.training_channel]
+    required = {"samples", "timestamp_sample", "dt", "scale", "device_id"} | {f"{axis}[{i}]" for i in range(32)}
     missing_fields = required - fifo.keys()
     if missing_fields:
         raise ValueError(f"sensor_gyro_fifo 缺少字段：{sorted(missing_fields)}")
@@ -60,7 +61,7 @@ def main():
             and np.all(np.isfinite(fifo["dt"])) and np.all(fifo["dt"] > 0)
             and np.all(np.isfinite(fifo["scale"])) and np.all(fifo["scale"] > 0)):
         raise ValueError("FIFO 的有效样本数、dt 或 scale 不符合 PX4 字段约定。")
-    raw = decode_fifo(path, ulog, fifo)
+    raw = decode_fifo(path, ulog, fifo, cfg.training_channel)
     if cfg.analysis_end_s > raw.time.max():
         raise ValueError(f"分析终点 {cfg.analysis_end_s:g} s 超过日志 FIFO 终点 {raw.time.max():.3f} s，请修改 config.py。")
     if cfg.cluster_centers >= 1 / (raw.nominal_dt * cfg.frequency_max_hz):
@@ -70,14 +71,14 @@ def main():
     # 后续均为已校验数据；数值失败显式抛出，不自动回退或悄悄添加正则项。
     np.seterr(divide="raise", invalid="raise", over="raise")
     stamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d_%H%M%S_%f")
-    output = cfg.output_root / f"{path.stem}_{stamp}"
+    output = cfg.output_root / f"{path.stem}_{cfg.training_channel}_{stamp}"
     output.mkdir(parents=True)
     logging.basicConfig(level=logging.INFO, format="%(message)s",
                         handlers=[logging.StreamHandler(), logging.FileHandler(output / "run.log", encoding="utf-8")])
     snapshot = asdict(cfg); snapshot["output_root"] = str(cfg.output_root)
     (output / "config_used.json").write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
     logging.info("结果目录：%s", output)
-    logging.info("[1/7] 已恢复 %d 个 FIFO wy 样本，开始数据处理", len(raw.time))
+    logging.info("[1/7] 已恢复 %d 个 FIFO %s 样本，开始数据处理", len(raw.time), cfg.training_channel)
     data = preprocess(raw, cfg)
     write_processing_log(output, data)
     split_s = cfg.analysis_end_s - cfg.validation_fraction * (cfg.analysis_end_s - cfg.analysis_start_s)

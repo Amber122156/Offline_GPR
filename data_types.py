@@ -1,4 +1,4 @@
-"""内部数据契约：所有时间以日志起点为零，单位 s；角速度单位 rad/s。"""
+"""内部数据契约：时间以日志起点为零（s）；channel 表示本次所选轴角速度（rad/s）。"""
 from dataclasses import dataclass
 import numpy as np
 
@@ -6,7 +6,7 @@ import numpy as np
 @dataclass
 class RawGyroData:
     time: np.ndarray
-    wy: np.ndarray
+    channel: np.ndarray
     source_index: np.ndarray
     nominal_dt: float
     log_start_us: int
@@ -18,11 +18,11 @@ class RawGyroData:
 class ProcessedGyroData:
     # raw_* 是删除无效/重复记录并排序后的真实观测，未插值、未改写数值。
     raw_time: np.ndarray
-    raw_wy: np.ndarray
+    raw_channel: np.ndarray
     raw_source_index: np.ndarray
     time: np.ndarray
-    wy: np.ndarray
-    segments: list[tuple[int, int]]     # time/wy 中的半开索引范围
+    channel: np.ndarray
+    segments: list[tuple[int, int]]     # time/channel 中的半开索引范围
     nominal_dt: float
     records: list[dict]
 
@@ -30,7 +30,7 @@ class ProcessedGyroData:
 @dataclass
 class PhaseResult:
     time: np.ndarray
-    wy: np.ndarray
+    channel: np.ndarray
     phase: np.ndarray                  # 每个连续片段内严格递增，跨片段不延续计数
     frequency: np.ndarray
     valid: np.ndarray
@@ -46,8 +46,8 @@ class CycleData:
     end_s: float
     time: np.ndarray
     phase: np.ndarray
-    centered_wy: np.ndarray
-    mean_wy: float
+    centered_channel: np.ndarray
+    mean_channel: float
     raw_count: int
     training_count: int
     coverage: float

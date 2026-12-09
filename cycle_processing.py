@@ -23,7 +23,7 @@ def extract_cycles(data, phase_result, cfg):
             start, end = float(edges[c]), float(edges[c + 1])
             cycle_id += 1
             left, right = np.searchsorted(data.time, [start, end])
-            train_t, train_y = data.time[left:right], data.wy[left:right]
+            train_t, train_y = data.time[left:right], data.channel[left:right]
             phase_left = max(0, np.searchsorted(time, start) - 1)
             phase_right = min(len(time), np.searchsorted(time, end) + 1)
             locked = bool(np.all(phase_result.valid[first + phase_left:first + phase_right]))
@@ -45,7 +45,7 @@ def extract_cycles(data, phase_result, cfg):
             mean = float(np.mean(train_y))
             rows.append(dict(cycle_id=cycle_id, start_s=start, end_s=end, frequency_hz=frequency,
                              raw_count=raw_count, training_count=len(train_y), coverage=coverage,
-                             max_missing_fraction=missing, score=float(score), mean_wy_rad_s=mean,
+                             max_missing_fraction=missing, score=float(score), mean_channel_rad_s=mean,
                              decision=reason))
             if reason == "accepted":
                 cycle_phase = np.interp(train_t, time, phase) - levels[c]

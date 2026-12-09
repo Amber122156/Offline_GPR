@@ -14,12 +14,12 @@ def validate_model(model, cycles):
     before_power, after_power, before_harmonic, after_harmonic, mean_shifts = [], [], [], [], []
     for cycle in cycles:
         estimate = predict(model.coefficients, cycle.phase)
-        residual = cycle.centered_wy - estimate
+        residual = cycle.centered_channel - estimate
         predicted.append(estimate); corrected.append(residual)
         design = fourier_basis(cycle.phase, len(model.coefficients) // 2)
-        before_projection = design @ np.linalg.lstsq(design, cycle.centered_wy, rcond=None)[0]
+        before_projection = design @ np.linalg.lstsq(design, cycle.centered_channel, rcond=None)[0]
         after_projection = design @ np.linalg.lstsq(design, residual, rcond=None)[0]
-        before_power.append(float(np.mean(cycle.centered_wy ** 2)))
+        before_power.append(float(np.mean(cycle.centered_channel ** 2)))
         after_power.append(float(np.mean(residual ** 2)))
         before_harmonic.append(float(np.mean(before_projection ** 2)))
         after_harmonic.append(float(np.mean(after_projection ** 2)))

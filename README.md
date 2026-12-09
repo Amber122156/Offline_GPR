@@ -1,4 +1,4 @@
-# FIFO ωy 周期 GPR 离线训练工具
+# FIFO 单通道周期 GPR 离线训练工具
 
 从同一样机、固定频率附近的悬停日志中恢复 FIFO 样本，使用 FFT 和临时 GPR 跟踪共同相位；逐周期去均值和独立拟合，再按原始完整度加权融合。
 
@@ -19,11 +19,25 @@ python run_training.py "E:\Codex\Log\18hZ.ulg"
 
 `config.py` 的 `analysis_start_s/analysis_end_s` 是使用者选定的悬停范围；`frequency_min_hz/frequency_max_hz` 应包含实际测量频率，不能仅凭文件名决定。主峰位于搜索带边界的窗口不用于初始化或更新。
 
+在 `config.py` 中设置 `training_channel = "wx"`、`"wy"` 或 `"wz"`，选择本次训练的陀螺仪通道，默认 `wy`。一次运行只训练一个通道。
+`CHANNEL_OVERRIDES` 按通道填写需要单独设置的参数，例如：
+
+```python
+training_channel = "wx"
+CHANNEL_OVERRIDES = {
+    "wx": {"frequency_min_hz": 9.0, "frequency_max_hz": 18.0},
+    "wy": {"frequency_min_hz": 8.0, "frequency_max_hz": 19.0},
+    "wz": {},
+}
+```
+
+未覆盖的参数沿用 `Config` 默认值，上述数值仅演示配置方法。支持覆盖现有训练参数，通道名和参数名错误会直接报错。结果目录包含通道名；`config_used.json` 保存所选通道及本次实际生效的完整参数。模型、报告和图表同步标明通道。
+
 每次运行在 `output_root` 下创建独立文件夹，默认在本工具的 `results/` 中。原始日志不修改，来源路径、SHA-256 和全部运行参数随结果保存。
 
 ## 数据和计算
 
-1. `sensor_gyro_fifo` 每包只读取 `samples` 个有效 y 值。时间为 `timestamp_sample-(samples-1-j)*dt`，角速度为 `y[j]*scale`，单位 rad/s，FRD 板坐标系。
+1. `sensor_gyro_fifo` 每包只读取所选轴的 `samples` 个有效值，`wx/wy/wz` 分别对应 `x/y/z`。时间为 `timestamp_sample-(samples-1-j)*dt`，角速度为所选轴数组值乘以 `scale`，单位 rad/s，FRD 板坐标系。
 2. 实测记录稳定排序；完全重复记录去重；同一时刻的冲突记录全部删除。短缺口局部线性增补，长缺口切段。保留的实测值不覆盖。
 3. FFT、相位跟踪和 GPR 使用实测及短缺口局部补点；完整度评分始终依据原始真实样本。
 4. FFT 窗口去均值、加 Hann 窗。采样间隔取 `(最后时间-最初时间)/(点数-1)`，按该平均间隔近似解释窗口内的采样时间。保留实测点，不建立整体重采样时间轴。FFT 长度取满足窗口点数及频率网格间距的 2 的幂，补零细化搜索网格；补零不产生时间观测，也不提高物理分辨率。
@@ -58,7 +72,7 @@ python run_training.py "E:\Codex\Log\18hZ.ulg"
 ## 输出
 
 ```text
-日志名称_日期时间/
+日志名称_通道_日期时间/
   summary.md                  本次结果说明
   run.log                     运行进度
   config_used.json            参数快照
@@ -84,7 +98,7 @@ python run_training.py "E:\Codex\Log\18hZ.ulg"
 
 ## PX4
 
-模型格式版本为 3。头文件只保留最终模型的 `predict_oscillation(phi)` 及 FFT / 相位跟踪默认参数。在线用该冻结模型产生互相关历史预测，锁定时 `wy_corrected=wy_measured-predict_oscillation(phi)`。使用相同 FRD 板坐标系 FIFO 输入，不额外扣除训练周期均值，不执行临时 GPR 拟合。
+模型格式版本为 3。头文件提供最终模型的 `predict_oscillation(phi)`、通道标识 `kTrainingChannel` 及 FFT / 相位跟踪默认参数。导出说明中的补偿量对应本次选定通道。使用相同 FRD 板坐标系 FIFO 输入，不额外扣除训练周期均值，不执行临时 GPR 拟合。
 
 头文件只提供模型，不包含完整的 PX4 相位跟踪模块。接入模块须按真实时间语义实现跟踪；更新模型文件后重新编译刷写。候选适用频率范围来自配置，不代表已有日志覆盖了整个频带。
 
